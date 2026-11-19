@@ -74,9 +74,10 @@ def read_range(forward_link, return_link):
     return min(forward_link, return_link)
 
 class RFIDTag:
-    def __init__(self, G_tag, P_th, tau):
+    def __init__(self, G_tag, P_th, P_th_untraceable, tau):
         self.G_tag = G_tag  # Tag antenna gain (linear)
         self.P_th = P_th    # Tag IC activation threshold (W)
+        self.P_th_untraceable = P_th_untraceable  # Increased threshold (Untraceable)
         self.tau = tau      # Tag power transmission coefficient (0 to 1)
 
 class RFIDReader:
@@ -101,21 +102,37 @@ def our_system():
     wavelength_eu_lowerband = wavelength(frequency_eu_lowerband)  # m
 
     # --- 2. PARAMETRE FOR LÆSER (R200 UHF) ---
-    reader = RFIDReader(eirp=erp_to_eirp(2), P_tx=1.0, G_tx=dbi_to_linear(5), K=dbi_to_linear(-6), P_sens=dbm_to_watt(-85))  # Reader transmit power (W) and antenna gain (dBi)
+    reader = RFIDReader(eirp=erp_to_eirp(dbm_to_watt(31)), P_tx=1.0, 
+                        G_tx=dbi_to_linear(5), K=dbi_to_linear(-6), 
+                        P_sens=dbm_to_watt(-85))  # Reader transmit power (W) and antenna gain (dBi)
     
     # --- 3. PARAMETRE FOR TAGGET (NXP UCODE8 UHF EPC Gen2v2) ---
-    tag = RFIDTag(G_tag=dbi_to_linear(0), P_th=dbm_to_watt(-23), tau=1.0)  # Tag parameters
+    tag = RFIDTag(G_tag=dbi_to_linear(0), P_th=dbm_to_watt(-22.9), P_th_untraceable=dbm_to_watt(+1.0), tau=1.0)  # Tag parameters
 
-    r_forward = forward_link(lambda_=wavelength_eu_lowerband, eirp=reader.eirp, G_tag=tag.G_tag, tau=tag.tau, P_th=tag.P_th)
-    r_return = return_link(lambda_=wavelength_eu_lowerband, P_tx=reader.P_tx, G_tx=reader.G_tx, G_tag=tag.G_tag, K=reader.K, P_sens=reader.P_sens)
+
+    r_forward = forward_link(lambda_=wavelength_eu_lowerband, eirp=reader.eirp, 
+                             G_tag=tag.G_tag, tau=tag.tau, P_th=tag.P_th)
+    r_return = return_link(lambda_=wavelength_eu_lowerband, P_tx=reader.P_tx, 
+                           G_tx=reader.G_tx, G_tag=tag.G_tag, K=reader.K, P_sens=reader.P_sens)
     r_max = read_range(r_forward, r_return)
-    return r_forward, r_return, r_max
-        
+
+    r_forward_untraceable = forward_link(lambda_=wavelength_eu_lowerband, 
+                                         eirp=reader.eirp, G_tag=tag.G_tag, 
+                                         tau=tag.tau, P_th=tag.P_th_untraceable)
+    r_return_untraceable = return_link(lambda_=wavelength_eu_lowerband, 
+                                       P_tx=reader.P_tx, G_tx=reader.G_tx, 
+                                       G_tag=tag.G_tag, K=reader.K, P_sens=reader.P_sens)
+    r_max_untraceable = read_range(r_forward_untraceable, r_return_untraceable)
+    return r_forward, r_return, r_max, r_forward_untraceable, r_return_untraceable, r_max_untraceable
+
 def main():
-    r_forward, r_return, r_max = our_system()
+    r_forward, r_return, r_max, r_forward_untraceable, r_return_untraceable, r_max_untraceable = our_system()
     print(f"Forward link distance: {r_forward:.2f} m")
     print(f"Return link distance: {r_return:.2f} m")
     print(f"Maximum read range: {r_max:.2f} m")
+    print(f"Untraceable forward link distance: {r_forward_untraceable:.2f} m")
+    print(f"Untraceable return link distance: {r_return_untraceable:.2f} m")
+    print(f"Untraceable maximum read range: {r_max_untraceable:.2f} m")
 
 if __name__ == "__main__":
     main()
