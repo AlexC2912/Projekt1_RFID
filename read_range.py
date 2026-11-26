@@ -98,16 +98,16 @@ def our_system():
     - frequency: Operating frequency (Hz)
     """
     # --- 1. PARAMETRE FOR FREKVENSBÅND (EU) ---
-    frequency_eu_lowerband = 865.7e6 # MHz
+    frequency_eu_lowerband = 865.1e6 # MHz
     wavelength_eu_lowerband = wavelength(frequency_eu_lowerband)  # m
 
     # --- 2. PARAMETRE FOR LÆSER (R200 UHF) ---
-    reader = RFIDReader(eirp=erp_to_eirp(dbm_to_watt(31)), P_tx=1.0, 
+    reader = RFIDReader(eirp=erp_to_eirp(dbm_to_watt(31)), P_tx=dbm_to_watt(26), 
                         G_tx=dbi_to_linear(5), K=dbi_to_linear(-6), 
                         P_sens=dbm_to_watt(-85))  # Reader transmit power (W) and antenna gain (dBi)
     
     # --- 3. PARAMETRE FOR TAGGET (NXP UCODE8 UHF EPC Gen2v2) ---
-    tag = RFIDTag(G_tag=dbi_to_linear(0), P_th=dbm_to_watt(-22.9), P_th_untraceable=dbm_to_watt(+1.0), tau=1.0)  # Tag parameters
+    tag = RFIDTag(G_tag=dbi_to_linear(1), P_th=dbm_to_watt(-22.9), P_th_untraceable=dbm_to_watt(+1.0), tau=1.0)  # Tag parameters
 
 
     r_forward = forward_link(lambda_=wavelength_eu_lowerband, eirp=reader.eirp, 
@@ -129,7 +129,7 @@ def main():
     r_forward, r_return, r_max, r_forward_untraceable, r_return_untraceable, r_max_untraceable = our_system()
     print(f"Forward link distance: {r_forward:.2f} m")
     print(f"Return link distance: {r_return:.2f} m")
-    print(f"Maximum read range: {r_max:.2f} m")
+    print(f"Maximum read range: {r_max:.2f} m\n")
     print(f"Untraceable forward link distance: {r_forward_untraceable:.2f} m")
     print(f"Untraceable return link distance: {r_return_untraceable:.2f} m")
     print(f"Untraceable maximum read range: {r_max_untraceable:.2f} m")

@@ -163,9 +163,127 @@ void readDemod() {
   Serial.printf("  Thrd:    0x%04X (%u)\n", t, t);
 }
 
+
+// ---------- scan <n>: gentagne single polls med statistik ----------
+// Bruger singlePolling: punkt 3 i user protocol (0x22).
+// Frekvens: punkt 13 + 15, effekt: punkt 18.
+constexpr int MAX_SCAN = 500;   // maks antal polls pr. scan
+constexpr int MAX_TAGS = 8;     // maks antal forskellige EPC'er pr. scan
+
+struct TagStats {
+  uint8_t epc[12];
+  int8_t rssi[MAX_SCAN];
+  int count;
+};
+TagStats tags[MAX_TAGS];
+int tagCount = 0;
+
+int findOrAddTag(const uint8_t *e) {
+  for (int i = 0; i < tagCount; i++)
+    if (memcmp(tags[i].epc, e, 12) == 0) return i;
+  if (tagCount >= MAX_TAGS) return -1;
+  memcpy(tags[tagCount].epc, e, 12);
+  tags[tagCount].count = 0;
+  return tagCount++;
+}
+
+// Frekvens i kHz eller -1 (punkt 13 + 15 i user protocol)
+long queryFreqKHz() {
+  drain();
+  memset(buf, 0, sizeof(buf));
+  reader.getWorkArea(buf, sizeof(buf));
+  if (buf[2] != 0x08) return -1;
+  uint8_t region = buf[5];
+  drain();
+  memset(buf, 0, sizeof(buf));
+  reader.getWorkingChannel(buf, sizeof(buf));
+  if (buf[2] != 0xAA) return -1;
+  return channelToKHz(region, buf[5]);
+}
+
+// Effekt i 1/100 dBm eller -1 (punkt 18 i user protocol)
+long queryPowerCenti() {
+  drain();
+  reader.getTransmitPower();
+  memset(buf, 0, sizeof(buf));
+  if (!reader.getResponse(buf, sizeof(buf), 1000) || buf[2] != 0xB7) return -1;
+  return (buf[5] << 8) | buf[6];
+}
+
+void sortInt8(int8_t *a, int n) {
+  for (int i = 1; i < n; i++) {
+    int8_t k = a[i]; int j = i - 1;
+    while (j >= 0 && a[j] > k) { a[j + 1] = a[j]; j--; }
+    a[j + 1] = k;
+  }
+}
+
+void runScan(int n) {
+  long khz = queryFreqKHz();
+  long pow = queryPowerCenti();
+  tagCount = 0;
+
+  Serial.printf("Scanner %d polls...\n", n);
+  for (int p = 0; p < n; p++) {
+    drain();
+    reader.initiateSinglePolling();
+    // Et poll kan give ét svar pr. tag i feltet, derefter stilhed
+    uint32_t start = millis();
+    while (millis() - start < 150) {
+      memset(buf, 0, sizeof(buf));
+      if (!reader.getResponse(buf, sizeof(buf), 60)) break;
+      if (buf[1] == 0x02 && buf[2] == 0x22) {      // notifikation: tag fundet
+        uint8_t r, e[12];
+        reader.parseTagResponse(buf, r, e);
+        int t = findOrAddTag(e);
+        if (t >= 0 && tags[t].count < MAX_SCAN) tags[t].rssi[tags[t].count++] = (int8_t)r;
+      }
+      // fejlramme 0x15 (intet tag) ignoreres; tæller som en mistet læsning
+    }
+    if ((p + 1) % 50 == 0) Serial.printf("  %d/%d\n", p + 1, n);
+  }
+
+  Serial.println();
+  Serial.printf("Frekvens: %ld.%03ld MHz   Effekt: %ld.%02ld dBm   Polls: %d\n",
+                khz / 1000, khz % 1000, pow / 100, pow % 100, n);
+
+  if (tagCount == 0) {
+    Serial.println("Ingen tags fundet (læserate 0 %)");
+    Serial.printf("CSV;%ld.%03ld;%ld.%02ld;-;0;%d;0.0;-;-;-;-\n",
+                  khz / 1000, khz % 1000, pow / 100, pow % 100, n);
+    return;
+  }
+
+  for (int t = 0; t < tagCount; t++) {
+    TagStats &g = tags[t];
+    int8_t v[MAX_SCAN];
+    memcpy(v, g.rssi, g.count);
+    sortInt8(v, g.count);
+    long sum = 0;
+    for (int i = 0; i < g.count; i++) sum += v[i];
+    float mean = (float)sum / g.count;
+    float median = (g.count % 2) ? v[g.count / 2]
+                                 : (v[g.count / 2 - 1] + v[g.count / 2]) / 2.0f;
+    float rate = 100.0f * g.count / n;
+
+    Serial.print("EPC: ");
+    printHex(g.epc, 12);
+    Serial.printf("  Læsninger: %d/%d (%.1f %%)\n", g.count, n, rate);
+    Serial.printf("  RSSI min: %d  maks: %d  median: %.1f  gennemsnit: %.2f dBm\n",
+                  v[0], v[g.count - 1], median, mean);
+
+    // CSV;frekvens_MHz;effekt_dBm;EPC;hits;polls;læserate_%;min;maks;median;gennemsnit
+    Serial.printf("CSV;%ld.%03ld;%ld.%02ld;", khz / 1000, khz % 1000, pow / 100, pow % 100);
+    for (int i = 0; i < 12; i++) Serial.printf("%02X", g.epc[i]);
+    Serial.printf(";%d;%d;%.1f;%d;%d;%.1f;%.2f\n",
+                  g.count, n, rate, v[0], v[g.count - 1], median, mean);
+  }
+}
+
 void printHelp() {
   Serial.println("Kommandoer:");
   Serial.println("  e               læs EPC (single poll)");
+  Serial.println("  scan <n>        poll n gange: læserate + RSSI min/maks/median/gennemsnit");
   Serial.println("  r | w           læs / skriv User-bank");
   Serial.println("  p <8 hex>       skriv kill-password");
   Serial.println("  kill <8 hex>    dræb tag (PERMANENT)");
@@ -231,6 +349,13 @@ void handleLine(String s) {
     reader.setTransmitPower((uint16_t)v);
     waitReply();
     Serial.println(replyOk() ? "  Effekt sat - tjek med 'pow'" : "  Effekt IKKE sat");
+  } else if (s.startsWith("scan")) {          // scan <n>: punkt 3 (+13, 15, 18) i user protocol
+    long n = s.length() > 4 ? s.substring(4).toInt() : 100;
+    if (n < 1 || n > MAX_SCAN) {
+      Serial.printf("Brug: scan <1-%d>, fx scan 100\n", MAX_SCAN);
+      return;
+    }
+    runScan((int)n);
   } else if (s == "region") {                 // getWorkArea: punkt 13 i user protocol
     readRegion();
   } else if (s == "ch") {                     // getWorkingChannel: punkt 15 i user protocol

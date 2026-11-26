@@ -1,0 +1,24 @@
+﻿Tilstand;Placering;Orientering_grader;Afstand_m;Frekvens_MHz;Effekt_dBm;EPC;Læsninger;Polls;Læserate_pct;RSSI_min_dBm;RSSI_maks_dBm;RSSI_median_dBm;RSSI_gennemsnit_dBm;Note
+Normal;Fri luft;0;1;;;;;;;;;;;
+Normal;Fri luft;0;2;;;;;;;;;;;
+Normal;Fri luft;0;3;;;;;;;;;;;
+Normal;Mave;0;1;;;;;;;;;;;
+Normal;Mave;0;2;;;;;;;;;;;
+Normal;Mave;0;3;;;;;;;;;;;
+Normal;Mave;180;1;;;;;;;;;;;
+Normal;Mave;180;2;;;;;;;;;;;
+Normal;Mave;180;3;;;;;;;;;;;
+Normal;Nakke;0;1;;;;;;;;;;;
+Normal;Nakke;0;2;;;;;;;;;;;
+Normal;Nakke;0;3;;;;;;;;;;;
+Untraceable;Fri luft;0;0.1;;;;;;;;;;;
+Untraceable;Fri luft;0;0.5;;;;;;;;;;;
+Untraceable;Fri luft;0;1;;;;;;;;;;;
+Untraceable;Fri luft;0;2;;;;;;;;;;;
+Untraceable;Fri luft;0;3;;;;;;;;;;;
+Untraceable;Nakke;0;0.1;;;;;;;;;;;
+Untraceable;Nakke;0;0.5;;;;;;;;;;;
+Untraceable;Nakke;0;1;;;;;;;;;;;
+Untraceable;Nakke;0;2;;;;;;;;;;;
+Untraceable;Nakke;0;3;;;;;;;;;;;
+Killed;Fri luft;0;0.1;;;;;;;;;;;
