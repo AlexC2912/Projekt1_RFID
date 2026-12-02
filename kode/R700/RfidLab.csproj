@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- .NET 11 (udkom 10. nov. 2026). Har du kun .NET 10 (LTS) installeret, så skriv net10.0 i stedet. -->
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>RfidLab</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Impinj's officielle SDK til R700 (LLRP). Bygget til .NET Standard 2.0, så den kører på .NET 11.
+         Hentes automatisk fra NuGet ved "dotnet build". -->
+    <PackageReference Include="OctaneSDK" Version="5.2.0" />
+    <!-- OctaneSDK trækker SSH.NET 2024.1.0 med, som har to kendte sårbarheder i ScpClient
+         (GHSA-mggc-4xg6-vcxf, GHSA-q939-rpr3-3284). 2026.0.0 er rettet; denne linje tvinger den nyere version. -->
+    <PackageReference Include="SSH.NET" Version="2026.0.0" />
+  </ItemGroup>
+
+</Project>
