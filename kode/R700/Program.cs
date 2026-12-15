@@ -15,6 +15,15 @@
 //                 + en CSV-linje til regnearket. [--epc <EPC>] [--power 20] [--freq 866.3] [--poll-ms 150]
 //                 [--gain <dBi> --cable-loss <dB>] tilføjer EIRP som sidste kolonne.
 //
+//  Frekvensbånd (alle kommandoer): --band low (default) | --band high
+//   low  = ETSI lower band 865–868 MHz, 2 W ERP, kanaler 865.7 866.3 866.9 867.5
+//   high = ETSI upper band 915–921 MHz, 4 W ERP, kanaler 916.3 917.5 918.7 (EU 2018/1538 + 2022/172)
+//   Læserens REGION skal stå i samme bånd. Skift den med kommandoen "region" (eller i web-UI'et).
+//
+//  region        Vis læserens region og de regioner, den kan skifte til (via SSH/RShell).
+//  region <nr>   Skift region og genstart læseren (ca. 1–3 min). Kræver $R700_PASS (samme login som web-UI'et).
+//   Med --gain kontrolleres, at ERP ikke overstiger båndets grænse.
+//
 //  REST-kommandoer (Impinj IoT Device Interface) – læseren skal stå i "Impinj IoT Device Interface":
 //   pm-on         Slå Impinj Protected Mode TIL. PIN = access password.
 //                 --epc <EPC> --pin <8 hex> [--pwd <nuværende, default 00000000>] [--short-range]
@@ -41,6 +50,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Impinj.OctaneSdk;
@@ -59,6 +69,58 @@ namespace RfidLab
             new HashSet<string> { "pm-on", "pm-off", "pm-read", "pm-scan", "rest-inventory", "interface" };
 
         static readonly ImpinjReader reader = new ImpinjReader();
+
+        // ETSI EN 302 208: lower band 2 W ERP (33,0 dBm), upper band 4 W ERP (36,0 dBm)
+        sealed record Band(string Name, string Label, double MinMhz, double MaxMhz, double[] Channels,
+                           double DefaultFreq, double MaxErpDbm, int RestRfMode);
+
+        static readonly Band LowBand = new Band("low", "ETSI lower band 865–868 MHz, maks. 2 W ERP",
+            865, 868, new[] { 865.7, 866.3, 866.9, 867.5 }, 866.3, 33.0, 5);
+        static readonly Band HighBand = new Band("high", "ETSI upper band 915–921 MHz, maks. 4 W ERP",
+            915, 921, new[] { 916.3, 917.5, 918.7 }, 917.5, 36.0, 1310);
+
+        static Band band = LowBand;
+
+        static Band ChooseBand(Dictionary<string, string> opt)
+        {
+            string? b = Get(opt, "band")?.ToLowerInvariant();
+            if (b == null && Get(opt, "freq") != null)     // intet --band: udled båndet af --freq
+                return GetDouble(opt, "freq", 0) > 900 ? HighBand : LowBand;
+            return b switch
+            {
+                null or "low" or "lav" or "lb" => LowBand,
+                "high" or "høj" or "hoj" or "hb" or "upper" => HighBand,
+                _ => throw new Exception("--band skal være low eller high.")
+            };
+        }
+
+        static double ChooseFreq(Dictionary<string, string> opt)
+        {
+            double f = GetDouble(opt, "freq", band.DefaultFreq);
+            if (!band.Channels.Any(c => Math.Abs(c - f) < 0.01))
+                throw new Exception($"{f.ToString("F1", CultureInfo.InvariantCulture)} MHz er ikke en lovlig kanal i {band.Label}. " +
+                    "Vælg en af: " + string.Join(", ", band.Channels.Select(c => c.ToString("F1", CultureInfo.InvariantCulture))) + " MHz.");
+            return f;
+        }
+
+        /// Stopper, hvis ERP (effekt + antenneforstærkning − kabeltab − 2,15 dB) overstiger båndets grænse.
+        static void CheckLegalPower(double power)
+        {
+            if (ScanStats.GainDbi is not double g)
+            {
+                Console.WriteLine($"Bånd: {band.Label}. (Tilføj --gain <dBi> for at kontrollere, at ERP er lovlig.)");
+                return;
+            }
+            double erp = power + g - ScanStats.CableLossDb - 2.15;
+            Console.WriteLine($"Bånd: {band.Label}. ERP: {erp.ToString("F2", CultureInfo.InvariantCulture)} dBm " +
+                              $"(grænse {band.MaxErpDbm.ToString("F1", CultureInfo.InvariantCulture)} dBm).");
+            if (erp > band.MaxErpDbm + 0.005)
+            {
+                double maxPower = band.MaxErpDbm - g + ScanStats.CableLossDb + 2.15;
+                throw new Exception($"Ulovligt høj effekt: ERP {erp:F2} dBm > {band.MaxErpDbm:F1} dBm. " +
+                    $"Brug højst --power {Math.Floor(maxPower * 4) / 4:F2} med denne antenne og dette kabeltab.");
+            }
+        }
 
         // Tilstand for den igangværende LLRP tag-operation
         static readonly object opLock = new object();
@@ -81,14 +143,115 @@ namespace RfidLab
             double power = GetDouble(opt, "power", 20.0);
             if (Get(opt, "gain") != null) ScanStats.GainDbi = GetDouble(opt, "gain", 0);
             ScanStats.CableLossDb = GetDouble(opt, "cable-loss", 0);
+            if (cmd == "region") return RunRegion(host, positional);
+
+            try
+            {
+                // R700 indstiller sendeeffekt i trin på 0,25 dB (datablad). Andre værdier afvises af læseren.
+                if (Math.Abs(power * 4 - Math.Round(power * 4)) > 1e-6)
+                {
+                    var ci = CultureInfo.InvariantCulture;
+                    throw new Exception($"--power skal være et multiplum af 0,25 dB. Brug fx " +
+                        $"{(Math.Floor(power * 4) / 4).ToString("0.00", ci)} eller {(Math.Ceiling(power * 4) / 4).ToString("0.00", ci)}.");
+                }
+                band = ChooseBand(opt);
+                if (cmd != "interface") CheckLegalPower(power);
+            }
+            catch (Exception e) { Console.Error.WriteLine($"Fejl: {e.Message}"); return 1; }
 
             if (RestCommands.Contains(cmd))
             {
+                rfMode = band.RestRfMode;
                 if (Get(opt, "rf-mode") is string m) rfMode = int.Parse(m, CultureInfo.InvariantCulture);
                 ImpinjRest.RawEvents = opt.ContainsKey("raw");
                 return RunRest(host, cmd, opt, positional, power);
             }
             return RunLlrp(host, cmd, opt, positional, power);
+        }
+
+        // ================================================================ Region via SSH (RShell)
+
+        /// Viser eller skifter læserens region med RShell-kommandoerne "show system region" og
+        /// "config system region <nr>". Et regionsskift kræver genstart (RShell-status 14).
+        static int RunRegion(string host, string? target)
+        {
+            string user = Environment.GetEnvironmentVariable("R700_USER") ?? "root";
+            string? pass = Environment.GetEnvironmentVariable("R700_PASS");
+            if (string.IsNullOrEmpty(pass))
+            {
+                Console.Error.WriteLine("Sæt læserens password først:  export R700_PASS='dit-password'");
+                return 1;
+            }
+            try
+            {
+                using var ssh = new Renci.SshNet.SshClient(host, user, pass);
+                ssh.Connect();
+                using var sh = ssh.CreateShellStream("rshell", 200, 50, 0, 0, 8192);
+                var prompt = new Regex(@">\s?\z");   // RShell-prompten (fx "> ") står sidst i bufferen
+                sh.Expect(prompt, TimeSpan.FromSeconds(15));
+                string Run(string c)
+                {
+                    sh.WriteLine(c);
+                    return sh.Expect(prompt, TimeSpan.FromSeconds(20)) ?? "";
+                }
+
+                Console.WriteLine("Læserens region (show system region):");
+                Console.WriteLine(Run("show system region"));
+                if (target == null)
+                {
+                    Console.WriteLine("Skift med:  dotnet run -- " + host + " region <nr>   (nr fra listen ovenfor)");
+                    return 0;
+                }
+
+                string res = Run($"config system region {target}");
+                Console.WriteLine(res);
+                var m = Regex.Match(res, @"Status=\W?(\d+)");
+                int status = m.Success ? int.Parse(m.Groups[1].Value) : -1;
+                if (status == 0) { Console.WriteLine("Læseren står allerede i den region. Ingen genstart nødvendig."); return 0; }
+                if (status == 8) { Console.Error.WriteLine("Regionen er ikke tilgængelig på denne læser (Permission-Denied)."); return 2; }
+                if (status == 3) { Console.Error.WriteLine("Ugyldigt regionsnummer. Kør 'region' uden nummer for at se listen."); return 2; }
+                if (status != 14) { Console.Error.WriteLine("Uventet svar fra læseren – se output ovenfor."); return 2; }
+
+                Console.WriteLine("Regionen er ændret. Genstarter læseren ...");
+                sh.WriteLine("reboot");
+                Thread.Sleep(2000);
+            }
+            catch (Exception e)
+            {
+                Console.Error.WriteLine($"SSH-fejl: {e.Message}");
+                Console.Error.WriteLine("Skift i stedet region i web-UI'et: Change Region → vælg → Reboot.");
+                return 2;
+            }
+
+            // Vent på, at læseren går ned og kommer op igen (port 22 = SSH)
+            WaitForPort(host, 22, up: false, TimeSpan.FromSeconds(90));
+            if (!WaitForPort(host, 22, up: true, TimeSpan.FromMinutes(4)))
+            {
+                Console.Error.WriteLine("Læseren svarede ikke inden for 4 min. Tjek strøm og netværk.");
+                return 2;
+            }
+            Console.WriteLine("Læseren er oppe igen. Vent ca. 20 s, før du starter en måling.");
+            return 0;
+        }
+
+        static bool WaitForPort(string host, int port, bool up, TimeSpan timeout)
+        {
+            var end = DateTime.UtcNow + timeout;
+            while (DateTime.UtcNow < end)
+            {
+                bool open;
+                try
+                {
+                    using var tcp = new System.Net.Sockets.TcpClient();
+                    open = tcp.ConnectAsync(host, port).Wait(TimeSpan.FromSeconds(2)) && tcp.Connected;
+                }
+                catch { open = false; }
+                if (open == up) return true;
+                Console.Write(".");
+                Thread.Sleep(3000);
+            }
+            Console.WriteLine();
+            return false;
         }
 
         // ================================================================ LLRP (Octane SDK)
@@ -106,7 +269,8 @@ namespace RfidLab
                     return 2;
                 }
                 reader.TagOpComplete += OnTagOpComplete;
-                double? freq = cmd == "scan" ? GetDouble(opt, "freq", 866.3) : null;
+                CheckReaderRegion();
+                double? freq = cmd == "scan" ? ChooseFreq(opt) : null;
                 ApplySettings(power, freq);
                 Console.WriteLine($"Forbundet. Sendeeffekt {power:F2} dBm på antenneport 1" +
                                   (freq is double f0 ? $", fast frekvens {f0:F3} MHz.\n" : ".\n"));
@@ -164,6 +328,18 @@ namespace RfidLab
             }
         }
 
+        /// Tjekker, at læserens region har kanaler i det valgte bånd (regionen sættes i web-UI'et).
+        static void CheckReaderRegion()
+        {
+            FeatureSet fs = reader.QueryFeatureSet();
+            var freqs = fs.TxFrequencies;
+            Console.WriteLine($"Læserens region: {fs.CommunicationsStandard}");
+            if (freqs != null && freqs.Count > 0 && !freqs.Any(f => f >= band.MinMhz && f <= band.MaxMhz))
+                throw new Exception($"Læserens region har ingen kanaler i {band.Label}. " +
+                    $"Den tilbyder: {string.Join(", ", freqs.Select(f => f.ToString("F1", CultureInfo.InvariantCulture)))} MHz. " +
+                    "Skift region i læserens web-UI (eller brug det andet --band).");
+        }
+
         static void ApplySettings(double powerDbm, double? freqMhz = null)
         {
             Settings s = reader.QueryDefaultSettings();
@@ -186,7 +362,7 @@ namespace RfidLab
             ant.TxPowerInDbm = powerDbm;
             ant.MaxRxSensitivity = true;
 
-            if (freqMhz is double f)   // fast kanal ligesom "ch 6" på R200 (ETSI LB: 865.7, 866.3, 866.9, 867.5)
+            if (freqMhz is double f)   // fast kanal ligesom "ch 6" på R200
             {
                 s.TxFrequenciesInMhz.Clear();
                 s.TxFrequenciesInMhz.Add(f);
@@ -500,8 +676,9 @@ namespace RfidLab
             }
         }
 
-        // RF-mode for ETSI lower band (Impinj: "Mode 4 ... for ETSI use mode 5"). Andre ETSI LB-modes:
-        // 0, 1, 2, 3, 204, 227, 245, 246, 288, 290 (mest følsom), 1210-1212, 5227, 5245, 5246 (Gen2X).
+        // RF-mode afhænger af båndet (sættes i Main ud fra --band, kan overskrives med --rf-mode):
+        //  lower band: 5 (Max Miller). Andre: 204, 227, 245, 246, 288, 290 (mest følsom), 1210-1212, 5227, 5245, 5246
+        //  upper band: 1310 (autoset). Andre: 301, 322, 340, 341, 380, 381, 1311, 1312, 5322, 5340, 5341 (Gen2X)
         static int rfMode = 5;
 
         static Dictionary<string, object> RestAntennaConfig(double power, string? epc, bool fastId = false)
@@ -603,7 +780,7 @@ LLRP (læseren i 'Impinj LLRP Interface'):
   sr-on | sr-off  --epc <EPC> --pwd <8 hex>
   write-epc       --epc <EPC> --new-epc <hex> [--pwd <8 hex>]
   kill            --epc <EPC> --pwd <8 hex>
-  scan [n]        [--epc <EPC>] [--freq 866.3] [--poll-ms 150]   (R200-format, n = polls, default 100)
+  scan [n]        [--epc <EPC>] [--freq <MHz>] [--poll-ms 150]   (R200-format, n = polls, default 100)
                   [--gain 8.5 --cable-loss 0]  tilføjer EIRP som sidste kolonne i CSV-linjen
 
 REST (læseren i 'Impinj IoT Device Interface', export R700_PASS=...):
@@ -613,6 +790,15 @@ REST (læseren i 'Impinj IoT Device Interface', export R700_PASS=...):
   rest-inventory  [--seconds 10] [--csv fil.csv] [--label tekst]
   pm-scan [n]     --pin <8 hex> [--epc <EPC>] [--poll-ms 150]     (R200-format med PIN)
   (alle REST-kommandoer: [--raw] viser rå JSON fra læseren, [--rf-mode 5]  – ETSI: 5 = Max Miller, 290 = mest følsom, 5246 = Gen2X)
+
+Bånd (alle kommandoer):
+  --band low      ETSI lower band, 2 W ERP: --freq 865.7 | 866.3 (default) | 866.9 | 867.5
+  --band high     ETSI upper band, 4 W ERP: --freq 916.3 | 917.5 (default) | 918.7
+  --gain <dBi> [--cable-loss <dB>]   stopper programmet, hvis ERP overstiger båndets grænse
+
+Region (via SSH, kræver $R700_PASS):
+  region          vis aktuel region og mulige regioner
+  region <nr>     skift region og genstart læseren
 
 Begge:
   interface       vis aktivt interface      interface llrp | interface rest   skift
@@ -801,7 +987,8 @@ Eksempel: dotnet run -- impinj-12-34-56.local inventory --seconds 5 --power 20")
                 {
                     401 => "Forkert brugernavn/password ($R700_USER / $R700_PASS).",
                     400 when text.Contains("rfMode") =>
-                        "RF-mode passer ikke til læserens region. Prøv fx --rf-mode 246 eller --rf-mode 290.",
+                        "RF-mode passer ikke til læserens region. Står læseren i det bånd, du har valgt med --band? " +
+                        "Ellers vælg en anden med --rf-mode (lower band fx 246/290, upper band fx 1310/5340).",
                     403 or 404 or 409 or 503 =>
                         "Står læseren i LLRP? Skift med: interface rest  (eller i web-UI'et → Change Interface).",
                     _ => ""
