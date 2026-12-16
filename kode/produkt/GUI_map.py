@@ -25,6 +25,11 @@ ID_COLORS = {}
 #Funktion der sikrer sig at hver ID har en unik farve uanset hvor mange 
 #ID'ere der er
 def color_for_epc(epc_id):
+    """
+    Denne funktion gør at hver tag der læses repræsenteres af en unik farve.
+    Den sikrer sig desuden at farven ikke er den samme for to målinger, ved at tjekke om farven allerede er i ID_colors.
+    Farven af cirklen afhænger af hvor mange målinger der i forvejen er, og her ganges længden af ID_Colors med 0.618033988749895, som er det gyldne snit, og sikrer at farverne ikke ligner hinanden.
+    """
     if epc_id not in ID_COLORS:
         hue = (len(ID_COLORS) * 0.618033988749895) % 1
 
@@ -40,8 +45,12 @@ def color_for_epc(epc_id):
 
     return ID_COLORS[epc_id]
 
-#Her defineres funktionen for at tegne selve ID'erene ind i kortet, og skrive deres ID på toppen af deres cirkler
 def draw_room_dots(draw, image_size, room, people):
+    """
+    Tegner cirklerne på kortet, der hver repræsenterer et tag der læses af en reader.
+    Funktionen tager draw, image size, room og people som input.
+    Draw bruges til at tegne cirklerne, image size til at beregne størrelsen af kortet, for at kunne tegne cirkler i de korrekte positioner, room til at vælge hvilket rum der skal tegnes i, og people til at bestemme hvor mange cirkler der skal tegnes.
+    """
     if not people:
         return
 
@@ -96,6 +105,11 @@ def draw_room_dots(draw, image_size, room, people):
 
 
 def create_map_image():
+    """
+    create_map_image opretter et billede af kortet med cirkler, der viser de forskellige tags der er blevet læst af readers.
+    Funktionen henter epc_data fra load_epc_data, og sorterer dem i grupper baseret på hvilket rum de er i.
+    Billedet bliver gemt som bytes i PNG-format og returneret som output, for at undgå at gemme det som en fil ved hver opdatering.
+    """
     epc_data = load_epc_data()
     people_by_room = {
         "grupperum": [],
