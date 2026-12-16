@@ -25,15 +25,6 @@ def aktivitet(hours):
     else:
         return "Meget lav"
 
-def slet_maaling(hours):
-    """
-    Funktionen returner True hvis målingerne er over 24 timer gamle, med henblik på at slette dem fra listen,
-    grundet at det ikke fylder listen med gamle målinger
-    """
-    if hours > 24:
-        return True
-
-
 def build_rows(epc_data):
     """
     Funktionen bygger rækkerne der bruges i GUI'en.
@@ -51,7 +42,6 @@ def build_rows(epc_data):
 
         time_found = datetime.fromisoformat(str(last_seen))
         hours = (datetime.now() - time_found).total_seconds() / 3600
-        slet = slet_maaling(hours)
         rows.append([
             ID_count,
             epc_id,
@@ -60,16 +50,6 @@ def build_rows(epc_data):
             aktivitet(hours),
         ])
 
-        
-        
-        if slet:
-            rows.remove([
-                ID_count,
-                epc_id,
-                room_name,
-                time_found.strftime("%H:%M:%S"),
-                aktivitet(hours),
-            ])
 
     return rows
 

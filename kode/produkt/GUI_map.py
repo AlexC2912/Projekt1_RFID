@@ -4,7 +4,7 @@ import PySimpleGUI as sg
 from pathlib import Path
 from io import BytesIO
 from PIL import Image, ImageDraw, ImageFont
-from epc_counter import load_epc_data, locate
+from epc_counter import load_epc_data, locate, reset
 import subprocess
 import sys
 
@@ -147,7 +147,7 @@ def create_map_image():
 
 layout = [
     [sg.Push(), sg.Image(data=create_map_image(), key="-MAP-"), sg.Push()],
-    [sg.Push(), sg.Button("Luk"), sg.Push(), sg.Button("Åben Liste")],
+    [sg.Push(), sg.Button("Luk"), sg.Push(), sg.Button("Reset målinger"), sg.Button("Åben Liste")],
 ]
 
 window = sg.Window(
@@ -163,6 +163,10 @@ while True:
     if event == sg.WIN_CLOSED or event == "Luk":
         break
 
+    if event == "Reset målinger":
+        Reset = True
+        reset(Reset)
+    
     if event == "Åben Liste":
         script_path = Path(__file__).with_name("GUI.py")
         subprocess.Popen([sys.executable, str(script_path)])

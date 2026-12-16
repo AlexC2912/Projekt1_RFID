@@ -42,6 +42,18 @@ def load_epc_data():
 
     return epc_data
 
+def reset(Reset):
+    """
+    Denne funktion sletter alle målinger i databasen, hvis Reset er True.
+    Den sættes til True ved at trykke på knappen "Reset målinger" i GUI_map.py.
+    """
+    if Reset:
+        with sqlite3.connect(database_path) as connection:
+            cursor = connection.cursor()
+            cursor.execute("DELETE FROM measurements")
+
+
+from datetime import datetime, timedelta
 
 def locate(epc_id, readers):
     """
@@ -59,6 +71,6 @@ def locate(epc_id, readers):
     if states is None:
         return reader.split("_", 1)[1], last_seen
 
-    state_index = (read_count - 1) % len(states)
+    state_index = (read_count - 1) % 2
     return states[state_index], last_seen
 
