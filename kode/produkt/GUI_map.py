@@ -5,8 +5,7 @@ from pathlib import Path
 from io import BytesIO
 from PIL import Image, ImageDraw, ImageFont
 from epc_counter import load_epc_data, locate, reset
-import subprocess
-import sys
+import GUI
 
 
 
@@ -29,6 +28,13 @@ def color_for_epc(epc_id):
     Denne funktion gør at hver tag der læses repræsenteres af en unik farve.
     Den sikrer sig desuden at farven ikke er den samme for to målinger, ved at tjekke om farven allerede er i ID_colors.
     Farven af cirklen afhænger af hvor mange målinger der i forvejen er, og her ganges længden af ID_Colors med 0.618033988749895, som er det gyldne snit, og sikrer at farverne ikke ligner hinanden.
+    
+    Parameter:
+    epc_id: ID'et for det EPC der læses.
+
+    Returnerer:
+    Funktionen returnerer den farve der er er udregnet ud fra epc_id'et.
+
     """
     if epc_id not in ID_COLORS:
         hue = (len(ID_COLORS) * 0.618033988749895) % 1
@@ -50,6 +56,16 @@ def draw_room_dots(draw, image_size, room, people):
     Tegner cirklerne på kortet, der hver repræsenterer et tag der læses af en reader.
     Funktionen tager draw, image size, room og people som input.
     Draw bruges til at tegne cirklerne, image size til at beregne størrelsen af kortet, for at kunne tegne cirkler i de korrekte positioner, room til at vælge hvilket rum der skal tegnes i, og people til at bestemme hvor mange cirkler der skal tegnes.
+    
+    Parameter:
+        draw: Tegner selve cirklerne på mappen.
+        Image_size: Størrelsen af billedet, som bruges til at beregne hvor en cirkel skal tegnes.
+        room: Hvilket rum, draw skal tegne i
+        people: Listen af de tags som er blevet læst af readers, og som skal tegnes.
+
+    Resultat:
+    Funktionen tegner cirklerne på kortet, samt et nummer ovenpå som er deres ID nummer.
+
     """
     if not people:
         return
@@ -109,6 +125,13 @@ def create_map_image():
     create_map_image opretter et billede af kortet med cirkler, der viser de forskellige tags der er blevet læst af readers.
     Funktionen henter epc_data fra load_epc_data, og sorterer dem i grupper baseret på hvilket rum de er i.
     Billedet bliver gemt som bytes i PNG-format og returneret som output, for at undgå at gemme det som en fil ved hver opdatering.
+    
+    Parameter:
+    NULL
+    
+    Returnerer:
+    Funktionen returnerer billedet som bytes i PNG-format.
+
     """
     epc_data = load_epc_data()
     people_by_room = {
@@ -168,8 +191,7 @@ while True:
         reset(Reset)
     
     if event == "Åben Liste":
-        script_path = Path(__file__).with_name("GUI.py")
-        subprocess.Popen([sys.executable, str(script_path)])
+        GUI.main()
     
     window["-MAP-"].update(data=create_map_image())
 
