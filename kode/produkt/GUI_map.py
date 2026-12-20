@@ -12,7 +12,9 @@ import GUI
 image_path = Path(__file__).parent / "Designer.png"
 screen_width, screen_height = sg.Window.get_screen_size()
 
+
 ROOM_AREAS = {
+    #<rum>: (left, top, right, bottom) # Procentvise af billedet hvor cirklerne skal tegnes.
     "grupperum": (0.30, 0.35, 0.56, 0.38),
     "toilet": (0.74, 0.28, 0.91, 0.34),
     "ude": (0.63, 0.80, 0.91, 0.96),
@@ -25,7 +27,7 @@ ID_COLORS = {}
 #ID'ere der er
 def color_for_epc(epc_id):
     """
-    Denne funktion gør at hver tag der læses repræsenteres af en unik farve.
+    Denne funktion gør at hver tag der læses repræsenteres af en unik farve. Den gemmer beregningen, så samme EPC får den samme farve hver gang.
     Den sikrer sig desuden at farven ikke er den samme for to målinger, ved at tjekke om farven allerede er i ID_colors.
     Farven af cirklen afhænger af hvor mange målinger der i forvejen er, og her ganges længden af ID_Colors med 0.618033988749895, som er det gyldne snit, og sikrer at farverne ikke ligner hinanden.
     
@@ -58,9 +60,9 @@ def draw_room_dots(draw, image_size, room, people):
     Draw bruges til at tegne cirklerne, image size til at beregne størrelsen af kortet, for at kunne tegne cirkler i de korrekte positioner, room til at vælge hvilket rum der skal tegnes i, og people til at bestemme hvor mange cirkler der skal tegnes.
     
     Parameter:
-        draw: Tegner selve cirklerne på mappen.
+        draw: Er tegningen der bliver tegnet på. Et objekt.
         Image_size: Størrelsen af billedet, som bruges til at beregne hvor en cirkel skal tegnes.
-        room: Hvilket rum, draw skal tegne i
+        room: Hvilket rum, der skal tegnes i.
         people: Listen af de tags som er blevet læst af readers, og som skal tegnes.
 
     Resultat:
@@ -82,19 +84,18 @@ def draw_room_dots(draw, image_size, room, people):
     columns = max(1, math.ceil(math.sqrt(count * area_width / area_height)))
     rows = math.ceil(count / columns)
 
-    radius = max(
-        50,
-        min(12, area_width // (columns * 3), area_height // (rows * 3)),
-    )
+
+    radius = 50
+
     font = ImageFont.load_default(size=48)
 
-    for index, (id_number, epc_id) in enumerate(people):
+    for index, (id_number, epc) in enumerate(people):
         column = index % columns
         row = index // columns
 
         x = x_start + int((column + 0.5) * area_width / columns)
         y = y_start + int((row + 0.5) * area_height / rows)
-        color = ID_COLORS[epc_id]
+        color = ID_COLORS[epc]
 
         draw.ellipse(
             (x - radius, y - radius, x + radius, y + radius),
@@ -103,16 +104,14 @@ def draw_room_dots(draw, image_size, room, people):
             width=2,
         )
 
-        #ID nummeret omdannes så det eventuelt kan tegnes oven på cirklen
-        label = str(id_number)
         
-        text_box = draw.textbbox((0, 0), label, font=font)
+        text_box = draw.textbbox((0, 0), str(id_number), font=font)
         text_width = text_box[2] - text_box[0]
         text_height = text_box[3] - text_box[1]
 
         draw.text(
             (x - text_width // 2, y - radius - text_height - 3),
-            label,
+            str(id_number),
             fill=color,
             font=font,
             stroke_width=2,
@@ -125,30 +124,26 @@ def create_map_image():
     create_map_image opretter et billede af kortet med cirkler, der viser de forskellige tags der er blevet læst af readers.
     Funktionen henter epc_data fra load_epc_data, og sorterer dem i grupper baseret på hvilket rum de er i.
     Billedet bliver gemt som bytes i PNG-format og returneret som output, for at undgå at gemme det som en fil ved hver opdatering.
-    
-    Parameter:
-    NULL
-    
+
     Returnerer:
     Funktionen returnerer billedet som bytes i PNG-format.
 
     """
     epc_data = load_epc_data()
+
+
     people_by_room = {
         "grupperum": [],
         "toilet": [],
         "ude": [],
     }
+    for id_number, epc, room, _, _ in locate(epc_data):
+        color_for_epc(epc)
 
-    for id_number, (epc_id, readers) in enumerate(
-        sorted(epc_data.items()),
-        start=1,
-    ):
-        color_for_epc(epc_id)
-        room, _ = locate(epc_id, readers)
-
-        if room in people_by_room:
-            people_by_room[room].append((id_number, epc_id))
+        try:
+            people_by_room[room].append((id_number, epc))
+        except KeyError:
+            raise KeyError(f'Rummet {room} findes ikke til kortet!') 
 
     with Image.open(image_path) as source:
         map_image = source.convert("RGB")
@@ -166,6 +161,7 @@ def create_map_image():
     image_buffer = BytesIO()
     map_image.save(image_buffer, format="PNG")
     return image_buffer.getvalue()
+
 
 
 layout = [
@@ -187,8 +183,9 @@ while True:
         break
 
     if event == "Reset målinger":
-        Reset = True
-        reset(Reset)
+        reset()
+        ID_COLORS.clear()
+
     
     if event == "Åben Liste":
         GUI.main()
