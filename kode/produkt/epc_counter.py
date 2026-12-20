@@ -23,7 +23,6 @@ def load_epc_data():
             SELECT epc, reader, COUNT(*), MIN(timestamp), MAX(timestamp)
             FROM measurements
             GROUP BY epc, reader
-            ORDER BY epc, reader
         """)
 
         matches = cursor.fetchall()
@@ -62,6 +61,7 @@ def locate(epc_data):
     """
 
     READER_STATES = {
+        #'<readerens navn>': (1.rum, 2.rum),
         "reader_grupperum": ("ude", "grupperum"),
         "reader_toilet": ("grupperum", "toilet"),
     }
@@ -75,7 +75,8 @@ def locate(epc_data):
 
         states = READER_STATES[reader.casefold()]
         state_index = read_count % 2
-        tag_locations.append([epc, states[state_index], first_seen, last_seen])
+        room = states[state_index]
+        tag_locations.append([epc, room, first_seen, last_seen])
 
 
 
