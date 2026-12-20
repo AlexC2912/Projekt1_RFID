@@ -80,7 +80,7 @@ def locate(epc_data):
 
 
 
-    #Sorteres ud fra første sete tidspunkt for at 
+    #Sorteres ud fra første sete tidspunkt og giver et unikt ID.
     tag_locations.sort(key=lambda item: item[2])
     for id_number,tag in enumerate(tag_locations, start=1):
         tag.insert(0, id_number)
