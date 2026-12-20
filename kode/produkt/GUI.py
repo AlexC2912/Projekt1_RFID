@@ -3,9 +3,6 @@ from datetime import datetime, timezone
 from epc_counter import load_epc_data, locate
 
 
-headings = ["ID", "EPC", "rum", "Sidst set", "Aktiviteter"]
-
-
 def aktivitet(hours):
     """
     Returnerer aktivitetsniveauet baseret på 
@@ -33,9 +30,6 @@ def build_rows(epc_data):
     Funktionen bygger rækkerne der bruges i GUI'en.
     Først oprettes en tom liste, der derefter fyldes med data.
     For-løkken gennemgår hver gang et ID_count går op, og henter dens epc_id og readers.
-    De målinger bliver derefter numereret og tilføjet til listen rows.
-    I loopet gennemgås hvornår målingerne blev taget, og slet gennemgås ud fra forrige funktion.
-    Hvis slet returnerer True, fjernes målingen fra listen.
     Visse funktioner såsom locate og load_epc_data er importeret fra filen epc_counter.py.
 
     Parameter:
@@ -46,17 +40,19 @@ def build_rows(epc_data):
     """
     rows = []
     
-    for ID_count, (epc_id, readers) in enumerate(epc_data.items(), start=1):
-        room_name, last_seen = locate(epc_id, readers)
+    for ID_number, epc,room,first_seen,last_seen in locate(epc_data):
 
-        time_found = datetime.fromisoformat(str(last_seen)).replace(tzinfo=timezone.utc) 
-        hours = (datetime.now(timezone.utc) - time_found).total_seconds() / 3600
+        time_last = datetime.fromisoformat(last_seen).replace(tzinfo=timezone.utc)
+        time_first = datetime.fromisoformat(first_seen).replace(tzinfo=timezone.utc)
+
+        hours = (datetime.now(timezone.utc) - time_last).total_seconds() / 3600
         rows.append([
-            ID_count,
-            epc_id,
-            room_name,
-            time_found.strftime("%H:%M:%S"),
-            aktivitet(hours),
+            ID_number,
+            epc,
+            room,
+            time_first.strftime("%H:%M:%S  %d-%m"),
+            time_last.strftime("%H:%M:%S  %d-%m"),
+            aktivitet(hours)
         ])
 
 
@@ -64,6 +60,7 @@ def build_rows(epc_data):
 
 
 def main():
+    headings = ["ID", "EPC", "Rum", "Først set","Sidst set", "Aktiviteter"]
     layout = [
         [sg.Push(), sg.Text("", key="-CLOCK-")],
         [
